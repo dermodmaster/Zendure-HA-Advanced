@@ -12,3 +12,7 @@ pytest-homeassistant-custom-component==0.13.347
 aiousbwatcher==1.1.2
 serialx==1.8.2
 aioesphomeapi==45.7.0
+
+# A newer habluetooth breaks pytest-homeassistant-custom-component; keep the version from
+# Home Assistant's package_constraints.txt.
+habluetooth==6.26.5
