@@ -987,7 +987,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
 
     def devices_input(self) -> int:
         """Return the power the devices currently take from the home grid."""
-        return sum(d.homeInput.asInt for d in self.devices)
+        return sum(d.homeInput.asInt for d in self.devices if d.online)
 
     async def power_surplus(self, p1: int, time: datetime) -> None:
         """Charge from the PV surplus of the primary system.
@@ -1062,7 +1062,7 @@ class ZendureManager(DataUpdateCoordinator[None], EntityDevice):
                 # DC - Load is not used here, it contains the inverter losses and would ramp the Zendure up.
                 step = -eff_offset - int(self.surplus_probe.asNumber)
 
-            max_charge = -sum(d.charge_limit for d in self.devices)
+            max_charge = -sum(d.charge_limit for d in self.devices if d.online)
 
             self.surplusMargin.update_value(margin)
             self.surplusEffOffset.update_value(eff_offset)

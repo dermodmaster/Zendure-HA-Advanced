@@ -72,8 +72,8 @@ def _harness(
     manager.surplus_seen_input = taken
     manager.charge_hold = SimpleNamespace(value=priority)
     manager.devices = [
-        SimpleNamespace(charge_limit=-2400, homeInput=SimpleNamespace(asInt=taken // 2)),
-        SimpleNamespace(charge_limit=-2400, homeInput=SimpleNamespace(asInt=taken - taken // 2)),
+        SimpleNamespace(online=True, charge_limit=-2400, homeInput=SimpleNamespace(asInt=taken // 2)),
+        SimpleNamespace(online=True, charge_limit=-2400, homeInput=SimpleNamespace(asInt=taken - taken // 2)),
     ]
     manager.charge_calls = []
     manager.discharge_calls = []
@@ -101,6 +101,16 @@ async def test_primary_not_full_takes_only_feed_in_above_reserve() -> None:
     assert manager.charge_calls == [-1750]
     assert manager.surplusEffOffset.last == 50
     assert manager.surplusPrimaryFull.last == 0
+
+
+async def test_offline_device_does_not_raise_the_target() -> None:
+    # only one of two devices is reachable: the target stays within what it can take,
+    # and the last reported input of the unreachable device is not counted
+    manager = _harness(charge=2000, dcpower=9000, load=2200, battery=-2700, soc=60)
+    manager.devices[1].online = False
+    assert manager.devices_input() == 1000
+    await _run(manager, p1=-3000)
+    assert manager.surplus_charge == 2400
 
 
 async def test_primary_not_full_without_feed_in_backs_off() -> None:

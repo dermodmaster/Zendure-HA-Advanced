@@ -741,6 +741,7 @@ class ZendureZenSdk(ZendureDevice):
         super().__init__(hass, deviceId, name, model, definition, parent)
         self.connection = ZendureRestoreSelect(self, "connection", {0: "cloud", 2: "zenSDK"}, self.mqttSelect, 0)
         self.httpid = 0
+        self.httpFailures = 0
 
     async def mqttSelect(self, select: Any, _value: Any) -> None:
         from .api import Api
@@ -775,8 +776,9 @@ class ZendureZenSdk(ZendureDevice):
 
     async def power_get(self) -> bool:
         """Get the current power."""
-        if self.connection.value != 0:
-            json = await self.httpGet("properties/report")
+        # An offline device is not polled here: every request would block the distribution of all devices
+        # until the timeout. The periodic refresh keeps trying and brings it back online.
+        if self.connection.value != 0 and self.lastseen != datetime.min and (json := await self.httpGet("properties/report")):
             await self.mqttProperties(json)
 
         return await super().power_get()
@@ -808,16 +810,24 @@ class ZendureZenSdk(ZendureDevice):
         else:
             self.mqttPublish(self.topic_write, command, self.mqtt)
 
+    def httpFailed(self) -> None:
+        """Count a failed local request; the device goes offline after several failures in a row."""
+        self.httpFailures += 1
+        if self.httpFailures >= SmartMode.HTTP_MAX_FAILURES:
+            self.lastseen = datetime.min
+            self.setStatus()
+
     async def httpGet(self, url: str, key: str | None = None) -> dict[str, Any]:
         try:
             url = f"http://{self.ipAddress}/{url}"
             response = await self.session.get(url, headers=CONST_HEADER, timeout=CONST_TIMEOUT)
             payload = json.loads(await response.text())
-            self.lastseen = datetime.now()
+            # keep datetime.min here: mqttProperties sets the device online on its first report
+            self.httpFailures = 0
             return payload if key is None else payload.get(key, {})
         except Exception as e:
             _LOGGER.error("%s for %s during httpGet%s", type(e).__name__, self.name, f": {e}" if str(e) else "!")
-            self.lastseen = datetime.min
+            self.httpFailed()
         return {}
 
     async def httpPost(self, url: str, command: Any) -> bool:
@@ -829,7 +839,7 @@ class ZendureZenSdk(ZendureDevice):
             await self.session.post(url, json=command, headers=CONST_HEADER, timeout=CONST_TIMEOUT)
         except Exception as e:
             _LOGGER.error("%s for %s during httpPost%s", type(e).__name__, self.name, f": {e}" if str(e) else "!")
-            self.lastseen = datetime.min
+            self.httpFailed()
             return False
         return True
 
